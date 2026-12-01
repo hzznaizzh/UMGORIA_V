@@ -23,7 +23,21 @@ try {
   $_SESSION['user']=['user_id'=>(int)$q->fetchColumn(),'id_umkm'=>$id,'nama_pengguna'=>$nama,'nama_umkm'=>$usaha,'email'=>$email];
   respond(['success'=>true,'message'=>'Akun berhasil dibuat.','redirect'=>'dashboard.html']);
 } catch (Throwable $e) {
-  if (isset($pdo) && $pdo->inTransaction()) $pdo->rollBack();
-  $msg = str_contains($e->getMessage(),'unique') ? 'Email atau ID UMKM sudah terdaftar.' : 'Pendaftaran gagal. Periksa koneksi database.';
-  respond(['success'=>false,'message'=>$msg],409);
+  if (isset($pdo) && $pdo->inTransaction()) {
+    $pdo->rollBack();
+  }
+
+  // Catat error asli di Railway Deploy Logs
+  error_log('UMGORIA REGISTER ERROR: ' . $e->getMessage());
+
+  $msg = 'Pendaftaran gagal. Silakan coba kembali.';
+
+  if ($e instanceof PDOException && $e->getCode() === '23505') {
+    $msg = 'Email atau ID UMKM sudah terdaftar.';
+  }
+
+  respond([
+    'success' => false,
+    'message' => $msg
+  ], 500);
 }
