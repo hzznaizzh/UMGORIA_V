@@ -1,0 +1,77 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: umgoria-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-umgoria}
+      POSTGRES_USER: ${POSTGRES_USER:-umgoria_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Isi POSTGRES_PASSWORD di file .env}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./database/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-umgoria_admin} -d ${POSTGRES_DB:-umgoria}"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+    networks: [umgoria_net]
+
+  web:
+    build:
+      context: .
+      dockerfile: web/Dockerfile
+    container_name: umgoria-web
+    restart: unless-stopped
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: ${POSTGRES_DB:-umgoria}
+      DB_USER: ${POSTGRES_USER:-umgoria_admin}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?Isi POSTGRES_PASSWORD di file .env}
+      N8N_WEBHOOK_URL: http://n8n:5678/webhook/predict
+    ports:
+      - "8080:80"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [umgoria_net]
+
+  n8n:
+    image: n8nio/n8n:1.117.3
+    container_name: umgoria-n8n
+    restart: unless-stopped
+    ports:
+      - "5678:5678"
+    environment:
+      DB_TYPE: postgresdb
+      DB_POSTGRESDB_HOST: postgres
+      DB_POSTGRESDB_PORT: 5432
+      DB_POSTGRESDB_DATABASE: ${POSTGRES_DB:-umgoria}
+      DB_POSTGRESDB_USER: ${POSTGRES_USER:-umgoria_admin}
+      DB_POSTGRESDB_PASSWORD: ${POSTGRES_PASSWORD:?Isi POSTGRES_PASSWORD di file .env}
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?Isi N8N_ENCRYPTION_KEY di file .env}
+      N8N_HOST: localhost
+      N8N_PORT: 5678
+      N8N_PROTOCOL: http
+      WEBHOOK_URL: http://localhost:5678/
+      N8N_CORS_ALLOW_ORIGIN: http://localhost:8080
+      GENERIC_TIMEZONE: Asia/Jakarta
+      TZ: Asia/Jakarta
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./n8n/workflows:/opt/umgoria/workflows:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [umgoria_net]
+
+volumes:
+  postgres_data:
+  n8n_data:
+
+networks:
+  umgoria_net:
+    driver: bridge

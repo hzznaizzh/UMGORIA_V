@@ -1,0 +1,214 @@
+{
+  "name": "UMGORIA - Prediksi Kesehatan",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "predict",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "http://localhost:8080"
+        }
+      },
+      "id": "a1000000-0000-4000-8000-000000000001",
+      "name": "Webhook Predict",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -720,
+        0
+      ],
+      "webhookId": "umgoria-predict-webhook"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body ?? $input.first().json;\nconst keys = ['sumber_daya','kepemimpinan','lingkungan_kerja','nilai_organisasi','stabilitas','kinerja'];\nconst id = String(body.id_umkm ?? '');\nif (!/^UMKM[0-9]{3,}$/.test(id)) return [{ json: { success: false, message: 'ID UMKM tidak valid.' } }];\nconst values = {};\nfor (const key of keys) {\n  const value = Number(body[key]);\n  if (!Number.isInteger(value) || value < 1 || value > 5) return [{ json: { success: false, message: `Nilai ${key} harus bilangan bulat 1 sampai 5.` } }];\n  values[key] = value;\n}\nconst total = Object.values(values).reduce((a,b)=>a+b,0);\nconst status = total >= 25 ? 'SANGAT_SEHAT' : total >= 19 ? 'SEHAT' : total >= 13 ? 'CUKUP_SEHAT' : 'KURANG_SEHAT';\nreturn [{ json: { success: true, data: { id_umkm:id, ...values, total_skor: total, status } } }];"
+      },
+      "id": "a1000000-0000-4000-8000-000000000002",
+      "name": "Validasi dan Hitung Skor",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "condition-success",
+              "leftValue": "={{ $json.success }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a1000000-0000-4000-8000-000000000003",
+      "name": "Input Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH new_survey AS (\n  INSERT INTO survei (id_umkm, sumber_daya, kepemimpinan, lingkungan_kerja, nilai_organisasi, stabilitas, kinerja, total_skor, status_kesehatan, sumber)\n  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'webhook')\n  RETURNING survei_id, id_umkm, tanggal, total_skor, status_kesehatan\n),\nnew_log AS (\n  INSERT INTO prediksi_log (id_umkm, total_skor, status, sumber)\n  SELECT id_umkm, total_skor, status_kesehatan, 'webhook' FROM new_survey\n  RETURNING log_id\n)\nSELECT new_survey.* FROM new_survey;",
+        "options": {
+          "queryReplacement": "={{ [$json.data.id_umkm,$json.data.sumber_daya,$json.data.kepemimpinan,$json.data.lingkungan_kerja,$json.data.nilai_organisasi,$json.data.stabilitas,$json.data.kinerja,$json.data.total_skor,$json.data.status].map(v => typeof v === 'string' ? \"'\" + v.replace(/'/g, \"''\") + \"'\" : v).join(',') }}"
+        }
+      },
+      "id": "a1000000-0000-4000-8000-000000000004",
+      "name": "Simpan ke PostgreSQL",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        0,
+        -120
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_WITH_POSTGRES_CREDENTIAL_ID",
+          "name": "UMGORIA PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const row = $input.first().json;\nconst original = $('Validasi dan Hitung Skor').first().json.data;\nreturn [{ json: { success: true, data: { id_umkm: row.id_umkm, survei_id: row.survei_id, tanggal: row.tanggal, total_skor: Number(row.total_skor), status: row.status_kesehatan, factors: { sumber_daya: original.sumber_daya, kepemimpinan: original.kepemimpinan, lingkungan_kerja: original.lingkungan_kerja, nilai_organisasi: original.nilai_organisasi, stabilitas: original.stabilitas, kinerja: original.kinerja } } } }];"
+      },
+      "id": "a1000000-0000-4000-8000-000000000005",
+      "name": "Format Respons",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "a1000000-0000-4000-8000-000000000006",
+      "name": "Respons Berhasil",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        480,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "id": "a1000000-0000-4000-8000-000000000007",
+      "name": "Respons Input Tidak Valid",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        160
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook Predict": {
+      "main": [
+        [
+          {
+            "node": "Validasi dan Hitung Skor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validasi dan Hitung Skor": {
+      "main": [
+        [
+          {
+            "node": "Input Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Input Valid?": {
+      "main": [
+        [
+          {
+            "node": "Simpan ke PostgreSQL",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respons Input Tidak Valid",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simpan ke PostgreSQL": {
+      "main": [
+        [
+          {
+            "node": "Format Respons",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Respons": {
+      "main": [
+        [
+          {
+            "node": "Respons Berhasil",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "a1000000-0000-4000-8000-000000000008",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

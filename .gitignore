@@ -1,0 +1,14 @@
+
+# Environment dan password
+.env
+.env.*
+!.env.example
+
+# Dependencies dan file sementara
+node_modules/
+vendor/
+.DS_Store
+Thumbs.db
+
+# Log
+*.log

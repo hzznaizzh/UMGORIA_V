@@ -1,0 +1,210 @@
+{
+  "name": "UMGORIA - Ringkasan Harian",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 7 * * *"
+            }
+          ]
+        }
+      },
+      "id": "b1000000-0000-4000-8000-000000000001",
+      "name": "Setiap Hari 07.00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -500,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT COUNT(*) AS jumlah_survei, ROUND(AVG(total_skor), 2) AS rata_rata_skor, COUNT(*) FILTER (WHERE status_kesehatan = 'KURANG_SEHAT') AS jumlah_kurang_sehat, COUNT(*) FILTER (WHERE status_kesehatan = 'CUKUP_SEHAT') AS jumlah_cukup_sehat FROM survei WHERE tanggal = CURRENT_DATE;",
+        "options": {}
+      },
+      "id": "b1000000-0000-4000-8000-000000000002",
+      "name": "Ringkasan PostgreSQL",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -240,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_WITH_POSTGRES_CREDENTIAL_ID",
+          "name": "UMGORIA PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "daily-msg",
+              "name": "ringkasan",
+              "value": "={{ `Ringkasan UMGORIA ${$now.setZone('Asia/Jakarta').toFormat('dd/LL/yyyy')}: ${$json.jumlah_survei} asesmen hari ini, rata-rata skor ${$json.rata_rata_skor ?? 0}/30, ${$json.jumlah_kurang_sehat} kurang sehat, ${$json.jumlah_cukup_sehat} cukup sehat.` }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "includeOtherFields": true
+        }
+      },
+      "id": "b1000000-0000-4000-8000-000000000003",
+      "name": "Susun Ringkasan",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        20,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "critical-count",
+              "leftValue": "={{ Number($json.jumlah_kurang_sehat) }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b1000000-0000-4000-8000-000000000004",
+      "name": "Ada UMKM Kurang Sehat?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        260,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "GANTI_DENGAN_CHAT_ID",
+        "text": "={{ `\u26a0\ufe0f UMGORIA: terdapat ${$json.jumlah_kurang_sehat} asesmen berstatus KURANG_SEHAT hari ini. Rata-rata skor: ${$json.rata_rata_skor ?? 0}/30.` }}",
+        "additionalFields": {}
+      },
+      "id": "b1000000-0000-4000-8000-000000000005",
+      "name": "Kirim Telegram Prioritas",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        520,
+        -100
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "REPLACE_WITH_TELEGRAM_CREDENTIAL_ID",
+          "name": "UMGORIA Telegram"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "no-alert",
+              "name": "status_notifikasi",
+              "value": "Tidak ada asesmen KURANG_SEHAT pada ringkasan hari ini.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b1000000-0000-4000-8000-000000000006",
+      "name": "Tidak Ada Peringatan",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        520,
+        100
+      ]
+    }
+  ],
+  "connections": {
+    "Setiap Hari 07.00": {
+      "main": [
+        [
+          {
+            "node": "Ringkasan PostgreSQL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ringkasan PostgreSQL": {
+      "main": [
+        [
+          {
+            "node": "Susun Ringkasan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Susun Ringkasan": {
+      "main": [
+        [
+          {
+            "node": "Ada UMKM Kurang Sehat?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ada UMKM Kurang Sehat?": {
+      "main": [
+        [
+          {
+            "node": "Kirim Telegram Prioritas",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Tidak Ada Peringatan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "b1000000-0000-4000-8000-000000000004",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}
